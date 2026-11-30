@@ -659,6 +659,24 @@ def filter_rows_by_stage(
     return filter_rows(raw_rows, "stage", stages, date_header, date_range, sort_key=sort_key)
 
 
+ZERO_FILL_FIELDS = ("supply side", "demand side", "direct cost")
+
+
+def zero_fill_cost_fields(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Supply Side, Demand Side and Direct Cost feed Average/Gross Revenue
+    Per file and Net Revenue Per file - a blank in the raw export means "no
+    such cost for this deal" (genuinely 0), not "can't be calculated". Left
+    as a real blank, it would make those formulas skip entirely (shown as
+    "-") instead of still computing a real total for the deal's other costs.
+    This is deliberately narrow to these 3 fields - a blank in, say, Current
+    Date correctly means TAT can't be computed at all, and should stay "-"."""
+    out = []
+    for row in rows:
+        patch = {f: 0 for f in ZERO_FILL_FIELDS if row.get(f) in (None, "")}
+        out.append({**row, **patch} if patch else row)
+    return out
+
+
 def merge_payout_data(
     rows: list[dict[str, object]], payout_rows: Optional[list[dict[str, object]]]
 ) -> list[dict[str, object]]:
@@ -749,6 +767,7 @@ def build_master_workbook(
             rows = filter_rows_by_stage(
                 master_raw_rows, deals_stages, "closing date", quarter_date_ranges[q]
             )
+            rows = zero_fill_cost_fields(rows)
             rows = merge_payout_data(rows, payout_raw_rows)
             ws = next_ws(f"DEALS For {q}")
             write_report_sheet(ws, deals_template, rows, q, tat_date_label=tat_date_label)
@@ -756,6 +775,7 @@ def build_master_workbook(
         till_date_rows = filter_rows_by_stage(
             master_raw_rows, deals_stages, "closing date", quarter_date_ranges[current_quarter]
         )
+        till_date_rows = zero_fill_cost_fields(till_date_rows)
         till_date_rows = merge_payout_data(till_date_rows, payout_raw_rows)
         till_date_ws = next_ws(f"DEALS For {current_quarter} - Till Date")
         write_report_sheet(
